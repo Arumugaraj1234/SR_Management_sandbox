@@ -20,6 +20,8 @@ public class SubAreaPmHdrListRowMapper implements RowMapper<SubAreaPmHdrListEnti
 		//	ph.setElementhdr(row.getString("ELEMENT_DESC"));
 			ph.setAllocatedQty(row.getString("ALLOCATED_QTY"));
 			ph.setAllovatedValue(row.getString("ALLOCATED_VALUE"));
+			ph.setUsedQty(row.getString("BUDGET_QTY"));
+			ph.setUsedValue(row.getString("BUDGET_VALUE"));
 			ph.setPkaId(row.getString("PKA_ID"));
 			ph.setElementDtl(row.getString("ELEMENT_DTL"));
 			ph.setElementHdr(row.getString("ELEMENT_HDR"));

@@ -429,6 +429,24 @@ public class PraDAO implements IPraDAO {
 		}
 		return null;
 	}
+
+	// PRA header details for the Notification Center approve row/popup (stage, PO, amount, project).
+	@Override
+	public Map<String, Object> getPraNotifyInfo(String praId) {
+		try {
+			String qry = "SELECT p.PRA_CODE, CAST(p.PO_ID AS CHAR) AS PO_ID, po.PO_CODE, "
+					+ "CAST(p.AMOUNT_PAYABLE AS CHAR) AS AMOUNT_PAYABLE, CAST(p.PM_HDR_ID AS CHAR) AS PM_HDR_ID, "
+					+ "CAST(ph.ENQUIRY_ID AS CHAR) AS ENQUIRY_ID, CAST(p.STATUS AS CHAR) AS STATUS, "
+					+ "CAST(p.IS_COMPLETED AS CHAR) AS IS_COMPLETED, CAST(p.IS_LATEST AS CHAR) AS IS_LATEST "
+					+ "FROM pra_hdr p LEFT JOIN po_hdr po ON po.PO_ID = p.PO_ID "
+					+ "LEFT JOIN project_hdr ph ON ph.PM_HDR_ID = p.PM_HDR_ID WHERE p.PRA_ID = ? LIMIT 1";
+			List<Map<String, Object>> rows = this.jdbcTemplate.queryForList(qry, praId);
+			return rows.isEmpty() ? null : rows.get(0);
+		} catch (Exception ex) {
+			logger.error("getPraNotifyInfo Method Exception " + ex);
+		}
+		return null;
+	}
 	
 	@Override
 	public int getMstId(String ProjectId) {

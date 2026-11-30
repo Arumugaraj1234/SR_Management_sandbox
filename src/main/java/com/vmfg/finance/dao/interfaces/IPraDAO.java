@@ -45,6 +45,8 @@ public interface IPraDAO {
 
 	Map<String, Object> getPraCurrentStatus(String praId);
 
+	Map<String, Object> getPraNotifyInfo(String praId);
+
 	int getMstId(String string);
 
 	int getProjId(String ProjectId);
