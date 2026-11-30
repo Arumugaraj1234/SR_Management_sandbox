@@ -16,6 +16,9 @@ public class SubAreaPmHdrListEntity implements Serializable {
 	private String sbExtnId;
 	private String allocatedQty;
 	private String allovatedValue;
+	// qty / value of this element already claimed by indents (Allocate Budget), for the Utilization column
+	private String usedQty;
+	private String usedValue;
 	private String sbDtlId;
 	private String elementHdr;
 	private String elementDtl;

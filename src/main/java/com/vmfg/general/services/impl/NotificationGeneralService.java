@@ -13,6 +13,9 @@ import org.springframework.stereotype.Service;
 
 import com.vmfg.design.dao.impl.IndentUploadDAO;
 import com.vmfg.design.entity.GetIndentDtlEntity;
+import com.vmfg.finance.dao.interfaces.IPraDAO;
+import com.vmfg.finance.request.UdpatePraHdrSeqRequest;
+import com.vmfg.finance.services.interfaces.IPraService;
 import com.vmfg.design.request.TenantEmpRequest;
 import com.vmfg.design.request.UpdateHdrRequest;
 import com.vmfg.design.services.impl.IndentUploadService;
@@ -85,7 +88,13 @@ public class NotificationGeneralService implements INotificationGeneralService {
     
     @Autowired
     IPoDAO iPoDAO;
-    
+
+    @Autowired
+    IPraDAO iPraDAO;
+
+    @Autowired
+    IPraService iPraService;
+
 	@Override
 	public ResponseAsList getNotificationDetails(TenantEmpRequest tenantEmpRequest) {
 		ResponseAsList resp = new ResponseAsList();
@@ -165,6 +174,10 @@ public class NotificationGeneralService implements INotificationGeneralService {
 		 			
 					String tableName = iNotificationGeneralDAO.getTableNameforNotification("bgrn", obj.getPmId());
 					if(!tableName.equalsIgnoreCase("NA")) {
+					if ("DC077".equalsIgnoreCase(obj.getDocTypeCode())) {
+						addPraNotificationRow(obj, TENANT_ID, EMP_ID, tableName, resList);
+						continue;
+					}
 //						if(obj.getProjectId().isEmpty()) {
 //							resList.add(obj);
 //						}else {
@@ -639,6 +652,174 @@ public class NotificationGeneralService implements INotificationGeneralService {
 		return resp;
 	}
 	
+	private static String praText(Object val) {
+		return val == null ? "" : val.toString();
+	}
+
+	// PRA (DC077) notification row. Next-stage authority is worked out exactly like PraService.retrievePRA;
+	// the screen then shows Approve only when that next stage has IS_EDITABLE = 0 (document lifecycle rule,
+	// same as the other documents). Closed or cancelled PRAs get no next stage, so View only.
+	private void addPraNotificationRow(ApprovalDesignationEntity obj, String tenantId, String empId, String tableName,
+			List<ApprovalDesignationEntity> resList) {
+		try {
+			String mstId = "0";
+			if (!obj.getProjectId().isEmpty()) {
+				int rec = iNotificationGeneralDAO.getNotificationRec(tableName, obj.getProjectId(), obj.getPmId(), empId, "1");
+				if (rec <= 0) {
+					return;
+				}
+				mstId = String.valueOf(
+						iNotificationGeneralDAO.getNotificationRec(tableName, obj.getProjectId(), obj.getPmId(), empId, "2"));
+			}
+
+			GetIndentDtlEntity getList = new GetIndentDtlEntity();
+			getList.setAllocatedValue("0");
+			getList.setTargetValue("0");
+			int currentSeq = 0;
+			Map<String, Object> pra = iPraDAO.getPraNotifyInfo(obj.getRefId());
+			if (pra != null && !"1".equals(praText(pra.get("IS_COMPLETED"))) && !"0".equals(praText(pra.get("IS_LATEST")))) {
+				try {
+					currentSeq = Integer.parseInt(praText(pra.get("STATUS")).trim());
+				} catch (NumberFormatException nfe) {
+					currentSeq = 0;
+				}
+				getList.setPraPoCode(praText(pra.get("PO_CODE")));
+				getList.setPraAmountPayable(praText(pra.get("AMOUNT_PAYABLE")));
+			}
+			getList.setSeq(String.valueOf(currentSeq));
+
+			if (currentSeq > 0) {
+				List<DocumentStatusMstEntity> currRow = StageManagementDAO.getDocDtlcurrentSeq("DC077",
+						String.valueOf(currentSeq), tenantId);
+				List<DocumentStatusMstEntity> nextRow = DesignTaskDAO.getNextSeqandStatus(currentSeq, "DC077", tenantId);
+				if (currRow != null && currRow.size() > 0 && nextRow != null && nextRow.size() > 0) {
+					String designCode = uploadManagementDAO.getDesigCodeByEmpId(empId, tenantId);
+					int approveNextBtnEnable = indentUploadDAO.getApprovebtnEnableByCurr(designCode, tenantId, "DC077",
+							nextRow.get(0).getCurrSequence());
+					if (approveNextBtnEnable > 0) {
+						DocumentStatusMstEntity next = nextRow.get(0);
+						next.setDocTypeDesc(indentUploadDAO.getDocTypeDescByDocType("DC077", tenantId));
+						next.setDocStatusDesc(DesignTaskDAO.getStatusByDesc(
+								indentUploadDAO.getStatusCodebySeqAndDocType(next.getCurrSequence(), tenantId, "DC077"),
+								tenantId));
+						next.setPreviousSeq(String.valueOf(currentSeq));
+						next.setPreviousSeqStatusCode(currRow.get(0).getDocStatus());
+						next.setPreviousSeqStatusDesc(DesignTaskDAO.getStatusByDesc(currRow.get(0).getDocStatus(), tenantId));
+						String cancelSeq = currRow.get(0).getCancelSeq();
+						if (cancelSeq != null && !cancelSeq.trim().isEmpty()) {
+							next.setCancelSeq(cancelSeq);
+							next.setCancelStatusCode(indentUploadDAO.getStatusCodebySeqAndDocType(cancelSeq, tenantId, "DC077"));
+							next.setCancelStatusDesc(DesignTaskDAO.getStatusByDesc(
+									indentUploadDAO.getStatusCodebySeqAndDocType(cancelSeq, tenantId, "DC077"), tenantId));
+						} else {
+							next.setCancelSeq(null);
+						}
+						getList.setApproveBtnEnable(1);
+						getList.setDocLifeCycleMstList(nextRow);
+					}
+				}
+			}
+
+			List<GetIndentDtlEntity> lst = new ArrayList<GetIndentDtlEntity>();
+			lst.add(getList);
+			ApprovalDesignationEntity resentity = new ApprovalDesignationEntity();
+			resentity.setIndentDtl(lst);
+			resentity.setDnAppId(obj.getDnAppId());
+			resentity.setDnDtlId(obj.getDnDtlId());
+			resentity.setRefId(obj.getRefId());
+			resentity.setRefCode(obj.getRefCode());
+			resentity.setDocTypeCode(obj.getDocTypeCode());
+			resentity.setDocTypeDesc(obj.getDocTypeDesc());
+			resentity.setPmId(obj.getPmId());
+			resentity.setProjectCode(obj.getProjectCode());
+			resentity.setProjectId(obj.getProjectId());
+			resentity.setProjectName(obj.getProjectName());
+			resentity.setCustomerName(obj.getCustomerName());
+			resentity.setInsertedDate(obj.getInsertedDate());
+			resentity.setEnquiryId(obj.getEnquiryId());
+			resentity.setEnquiryCode(obj.getEnquiryCode());
+			resentity.setIsInternal(obj.getIsInternal());
+			resentity.setMstId(mstId);
+			resList.add(resentity);
+		} catch (Exception ex) {
+			logger.error("addPraNotificationRow Error for PRA " + obj.getRefId() + " : " + ex);
+		}
+	}
+
+	// Approve / Previous Stage on a PRA from the Notification Center. The stage is re-checked on the server
+	// (the PRA must still be at the stage the popup was opened for), then the same PraService.udpatePraHdrSeq
+	// the PRA screen uses is called, so status history and next-approver notifications behave the same.
+	private ResponseAsMessage approvePraFromNotification(DirectApprovalRequest req) {
+		ResponseAsMessage msg = new ResponseAsMessage();
+		String staleMsg = "This PRA has already moved to another stage. Please refresh and try again.";
+		String tenantId = req.getTenantId();
+		Map<String, Object> pra = iPraDAO.getPraNotifyInfo(req.getHdrId());
+		if (pra == null || "1".equals(praText(pra.get("IS_COMPLETED"))) || "0".equals(praText(pra.get("IS_LATEST")))) {
+			msg.setResponseCode(ResponseMessageMap.failToupdateCode);
+			msg.setResponseMessage(staleMsg);
+			return msg;
+		}
+		int currentSeq;
+		try {
+			currentSeq = Integer.parseInt(praText(pra.get("STATUS")).trim());
+		} catch (NumberFormatException nfe) {
+			msg.setResponseCode(ResponseMessageMap.failToupdateCode);
+			msg.setResponseMessage(staleMsg);
+			return msg;
+		}
+		List<DocumentStatusMstEntity> currRow = StageManagementDAO.getDocDtlcurrentSeq("DC077", String.valueOf(currentSeq),
+				tenantId);
+		List<DocumentStatusMstEntity> nextRow = DesignTaskDAO.getNextSeqandStatus(currentSeq, "DC077", tenantId);
+		if (currRow == null || currRow.isEmpty() || nextRow == null || nextRow.isEmpty()) {
+			msg.setResponseCode(ResponseMessageMap.failToupdateCode);
+			msg.setResponseMessage(staleMsg);
+			return msg;
+		}
+		String target = req.getCurrentseq() == null ? "" : req.getCurrentseq().trim();
+		String nextSeq = nextRow.get(0).getCurrSequence();
+		String cancelSeq = currRow.get(0).getCancelSeq();
+		boolean isApprove = target.equals(nextSeq);
+		boolean isPrev = !isApprove && cancelSeq != null && !cancelSeq.trim().isEmpty() && target.equals(cancelSeq.trim());
+		if (!isApprove && !isPrev) {
+			msg.setResponseCode(ResponseMessageMap.failToupdateCode);
+			msg.setResponseMessage(staleMsg);
+			return msg;
+		}
+		String designCode = uploadManagementDAO.getDesigCodeByEmpId(req.getEmpId(), tenantId);
+		if (indentUploadDAO.getApprovebtnEnableByCurr(designCode, tenantId, "DC077", nextSeq) <= 0) {
+			msg.setResponseCode(ResponseMessageMap.failToupdateCode);
+			msg.setResponseMessage("You are not authorised to approve this PRA stage.");
+			return msg;
+		}
+		if (isApprove && !"0".equals(nextRow.get(0).getIsEditable())) {
+			msg.setResponseCode(ResponseMessageMap.failToupdateCode);
+			msg.setResponseMessage("This PRA stage must be approved from the PRA screen.");
+			return msg;
+		}
+		if (isPrev && (req.getRemarks() == null || req.getRemarks().trim().isEmpty())) {
+			msg.setResponseCode(ResponseMessageMap.failToupdateCode);
+			msg.setResponseMessage("Please enter remarks for sending the PRA to the previous stage");
+			return msg;
+		}
+
+		UdpatePraHdrSeqRequest upd = new UdpatePraHdrSeqRequest();
+		upd.setSeq(target);
+		upd.setSeqDesc(isApprove ? nextRow.get(0).getDocStatus()
+				: indentUploadDAO.getStatusCodebySeqAndDocType(target, tenantId, "DC077"));
+		upd.setIslast(isApprove ? nextRow.get(0).getLastSeq() : "");
+		upd.setTenantId(tenantId);
+		upd.setPraId(req.getHdrId());
+		upd.setPmHdrId(praText(pra.get("PM_HDR_ID")));
+		upd.setProcessCode(req.getPmId());
+		upd.setEnqId(praText(pra.get("ENQUIRY_ID")));
+		upd.setPraCode(praText(pra.get("PRA_CODE")));
+		upd.setPoNo(praText(pra.get("PO_ID")));
+		upd.setEmpId(req.getEmpId());
+		upd.setRemarks(req.getRemarks());
+		upd.setIsPrevStage(isPrev ? "1" : null);
+		return iPraService.udpatePraHdrSeq(upd);
+	}
+
 	private String getDocGroup(String excess, String tENANT_ID, String processCode) {
 		String docGroup = "";
 		try {
@@ -682,6 +863,9 @@ public class NotificationGeneralService implements INotificationGeneralService {
 		ResponseAsMessage returnMessage = new ResponseAsMessage();
 
 		try {
+			if ("DC077".equalsIgnoreCase(directApprovalReq.getDocType())) {
+				return approvePraFromNotification(directApprovalReq);
+			}
 			if(directApprovalReq.getDocType().equalsIgnoreCase("DC018")) {
 				UpdateHdrRequest updateHdrReq= new UpdateHdrRequest();
 				updateHdrReq.setCurrentseq(directApprovalReq.getCurrentseq());

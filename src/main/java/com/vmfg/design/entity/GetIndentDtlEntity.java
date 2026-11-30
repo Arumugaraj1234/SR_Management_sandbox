@@ -16,6 +16,9 @@ public class GetIndentDtlEntity {
 	private String costFlowType;
 	private String seq;
 	private String poId;
+	// PRA (DC077) notification approve popup only
+	private String praPoCode;
+	private String praAmountPayable;
 	private int isFlag;
 	List<IndentDtlTblEntity> dtlList;
 	List<DocumentStatusMstEntity> docLifeCycleMstList;

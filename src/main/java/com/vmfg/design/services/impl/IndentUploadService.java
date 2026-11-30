@@ -164,6 +164,25 @@ public class IndentUploadService implements IIndentUploadService {
 		int newIndentId=0,indentId=0;
 		try {
 			String tenantId = InsertIndentReq.getTenantId();
+			// Guard: the station / sub assy must belong to the indent's own project. A screen holding a stale
+			// project (e.g. Capex indent raised after opening another project in PM login) once saved an
+			// OPEX indent on project 1098's ELECTRICAL station and blocked that project's budget.
+			String pkaIdReq = InsertIndentReq.getPkaId();
+			if (pkaIdReq != null && !pkaIdReq.isEmpty()) {
+				boolean isNewIndent = InsertIndentReq.getIndentId() == null || InsertIndentReq.getIndentId().isEmpty();
+				String indentProjectId = isNewIndent ? InsertIndentReq.getProjectId()
+						: iIndentUploadDAO.getProjectIdByIndentId(InsertIndentReq.getIndentId());
+				if (!iIndentUploadDAO.isStationInProject(pkaIdReq, InsertIndentReq.getPksaId(), indentProjectId)) {
+					logger.warn("insertIndentDtls rejected - station/sub assy not in project: pkaId=" + pkaIdReq
+							+ ", pksaId=" + InsertIndentReq.getPksaId() + ", projectId=" + indentProjectId
+							+ ", indentId=" + InsertIndentReq.getIndentId() + ", empId=" + InsertIndentReq.getEmpId());
+					returnMessage.setResponseCode(ResponseMessageMap.failToupdateCode);
+					returnMessage.setResponseDataMessage("0");
+					returnMessage.setResponseMessage(
+							"Selected Station / Sub Assy. does not belong to this project. Please reload the screen and try again.");
+					return returnMessage;
+				}
+			}
 			if(InsertIndentReq.getIndentId()==null|| InsertIndentReq.getIndentId().isEmpty()) {
 				
 				projectCode = iIndentUploadDAO.getProjectCodeByProjId(InsertIndentReq.getProjectId(), tenantId);
@@ -1236,10 +1255,83 @@ if(budgetValueUpdateReq.getTargetValue() == null) {
 		return returnList;
 	}
 
+	private static BigDecimal toBudgetNumber(Object val) {
+		if (val == null) {
+			return BigDecimal.ZERO;
+		}
+		String s = val.toString().replace(",", "").trim();
+		if (s.isEmpty()) {
+			return BigDecimal.ZERO;
+		}
+		return new BigDecimal(s);
+	}
+
+	// Allocate Budget save guard. Only rows whose qty or value differ from what is saved are checked,
+	// so untouched older rows never block a save. Returns an error message, or null when OK.
+	// 1) Required (Rs.) must equal Required Qty x element rate (Allocated Value / Allocated Qty), +/- 1.
+	// 2) A qty increase must fit in the element: this qty + other indents' qty <= Allocated Qty.
+	private String validateIndentBudgetDtl(List<SalesIndentBudgetDtlEntity> rows) {
+		if (rows == null) {
+			return null;
+		}
+		BigDecimal tolerance = BigDecimal.ONE;
+		BigDecimal qtyTolerance = new BigDecimal("0.001");
+		for (SalesIndentBudgetDtlEntity row : rows) {
+			BigDecimal qty;
+			BigDecimal value;
+			try {
+				qty = toBudgetNumber(row.getRequiredQty());
+				value = toBudgetNumber(row.getRequiredValue());
+			} catch (NumberFormatException nfe) {
+				return "Invalid Required Qty / Required value. Please reload the screen and try again.";
+			}
+			if (qty.signum() < 0 || value.signum() < 0) {
+				return "Required Qty / Required value cannot be negative.";
+			}
+			Map<String, Object> usage = iIndentUploadDAO.getBudgetElementUsage(row.getPkaId(), row.getSbExtnId(),
+					row.getIndentId());
+			if (usage == null) {
+				continue;
+			}
+			BigDecimal savedQty = toBudgetNumber(usage.get("SAVED_QTY"));
+			BigDecimal savedValue = toBudgetNumber(usage.get("SAVED_VALUE"));
+			if (qty.compareTo(savedQty) == 0 && value.compareTo(savedValue) == 0) {
+				continue;
+			}
+			BigDecimal allocQty = toBudgetNumber(usage.get("ALLOCATED_QTY"));
+			BigDecimal allocValue = toBudgetNumber(usage.get("ALLOCATED_VALUE"));
+			BigDecimal othersQty = toBudgetNumber(usage.get("OTHERS_QTY"));
+			String element = usage.get("ELEMENT_DTL") == null ? row.getSbExtnId() : usage.get("ELEMENT_DTL").toString();
+
+			BigDecimal expectedValue = allocQty.signum() > 0
+					? qty.multiply(allocValue).divide(allocQty, 2, java.math.RoundingMode.HALF_UP)
+					: BigDecimal.ZERO;
+			if (value.subtract(expectedValue).abs().compareTo(tolerance) > 0) {
+				return "Required value for '" + element + "' (" + value.toPlainString()
+						+ ") does not match Required Qty x rate (" + expectedValue.toPlainString()
+						+ "). Please re-enter the Required Qty.";
+			}
+			if (qty.compareTo(savedQty) > 0 && qty.add(othersQty).compareTo(allocQty.add(qtyTolerance)) > 0) {
+				BigDecimal available = allocQty.subtract(othersQty).max(BigDecimal.ZERO);
+				return "Required Qty for '" + element + "' (" + qty.toPlainString()
+						+ ") exceeds the available qty (" + available.toPlainString() + ").";
+			}
+		}
+		return null;
+	}
+
 	@Override
 	public ResponseAsMessage updateIndentBudgetDtl(List<SalesIndentBudgetDtlEntity> salesIndentBudgetDtlreq) {
 		ResponseAsMessage returnList = new ResponseAsMessage();
 		try {
+			String validationError = validateIndentBudgetDtl(salesIndentBudgetDtlreq);
+			if (validationError != null) {
+				logger.warn("updateIndentBudgetDtl rejected: " + validationError);
+				returnList.setResponseCode(ResponseMessageMap.failToupdateCode);
+				returnList.setResponseDataMessage(validationError);
+				returnList.setResponseMessage(validationError);
+				return returnList;
+			}
 			int proj = iIndentUploadDAO.updateIndentBudgetDtl(salesIndentBudgetDtlreq);
 
 			if (proj > 0) {

@@ -2,6 +2,7 @@ package com.vmfg.design.dao.interfaces;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 import org.json.JSONArray;
 import org.springframework.web.multipart.MultipartFile;
@@ -266,6 +267,10 @@ public interface IIndentUploadDAO {
 	String getProjectInitiationMstResp(String pmId, String empId, String tenantId);
 
 	int updateIndentPkaAndPksaId(String pkaId, String pksaId, int indentId, String tenantId);
+
+	boolean isStationInProject(String pkaId, String pksaId, String projectId);
+
+	Map<String, Object> getBudgetElementUsage(String pkaId, String sbExtnId, String indentId);
 
 	boolean getAssignedStatus(String indentId, String tenantId);
 

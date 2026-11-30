@@ -2914,6 +2914,54 @@ public class IndentUploadDAO implements IIndentUploadDAO {
 		return res;
 	}
 
+	// True when the station (PKA) belongs to the project and the sub assy (PKSA), if given, belongs to that station.
+	@Override
+	public boolean isStationInProject(String pkaId, String pksaId, String projectId) {
+		try {
+			Integer pkaCount = jdbcTemplate.queryForObject(
+					"SELECT COUNT(*) FROM project_key_area WHERE PKA_ID = ? AND PM_HDR_ID = ?", Integer.class, pkaId,
+					projectId);
+			if (pkaCount == null || pkaCount == 0) {
+				return false;
+			}
+			if (pksaId != null && !pksaId.isEmpty()) {
+				Integer pksaCount = jdbcTemplate.queryForObject(
+						"SELECT COUNT(*) FROM project_key_sub_area WHERE PKSA_ID = ? AND PKA_ID = ?", Integer.class,
+						pksaId, pkaId);
+				return pksaCount != null && pksaCount > 0;
+			}
+			return true;
+		} catch (Exception ex) {
+			logger.error("isStationInProject method Error" + ex);
+			return false;
+		}
+	}
+
+	// Budget element (station PKA + SB_EXTN) allocation, other indents' qty and this indent's saved row.
+	// Used to validate Allocate Budget saves before anything is written. Returns null if the element
+	// is not on the station.
+	@Override
+	public Map<String, Object> getBudgetElementUsage(String pkaId, String sbExtnId, String indentId) {
+		try {
+			String qry = "SELECT pkae.ALLOCATED_QTY, pkae.ALLOCATED_VALUE, extn.ELEMENT_DTL, "
+					+ " (SELECT COALESCE(SUM(o.BUDGET_QTY), 0) FROM indent_budget_dtl o "
+					+ "   WHERE o.PKA_ID = pkae.PKA_ID AND o.SB_EXTN_ID = pkae.SB_EXTN_ID AND o.INDENT_ID <> ?) AS OTHERS_QTY, "
+					+ " (SELECT COALESCE(SUM(s.BUDGET_QTY), 0) FROM indent_budget_dtl s "
+					+ "   WHERE s.PKA_ID = pkae.PKA_ID AND s.SB_EXTN_ID = pkae.SB_EXTN_ID AND s.INDENT_ID = ?) AS SAVED_QTY, "
+					+ " (SELECT COALESCE(SUM(s.BUDGET_VALUE), 0) FROM indent_budget_dtl s "
+					+ "   WHERE s.PKA_ID = pkae.PKA_ID AND s.SB_EXTN_ID = pkae.SB_EXTN_ID AND s.INDENT_ID = ?) AS SAVED_VALUE "
+					+ "FROM project_key_area_extn pkae "
+					+ "LEFT JOIN sales_budget_sheet_extn extn ON extn.SB_EXTN_ID = pkae.SB_EXTN_ID "
+					+ "WHERE pkae.PKA_ID = ? AND pkae.SB_EXTN_ID = ? LIMIT 1";
+			List<Map<String, Object>> rows = jdbcTemplate.queryForList(qry, indentId, indentId, indentId, pkaId,
+					sbExtnId);
+			return rows.isEmpty() ? null : rows.get(0);
+		} catch (Exception ex) {
+			logger.error("getBudgetElementUsage method Error" + ex);
+			return null;
+		}
+	}
+
 	@Override
 	public int updateIndentPkaAndPksaId(String pkaId, String pksaId, int indentId, String tenantId) {
 		int updateStatus = 0;
