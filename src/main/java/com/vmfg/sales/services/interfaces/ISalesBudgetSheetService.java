@@ -7,6 +7,7 @@ import com.vmfg.general.response.ResponseAsMessage;
 import com.vmfg.sales.entity.BudgetListEntity;
 import com.vmfg.sales.request.DeleteBudgetSheetRequest;
 import com.vmfg.sales.request.DeleteBudgetValue;
+import com.vmfg.sales.request.RemoveBudgetSheetRequest;
 import com.vmfg.sales.request.SalesBudgetSheetHdrAndDtlRequest;
 import com.vmfg.sales.request.SalesBudgetSheetRequest;
 import com.vmfg.sales.request.getFileConfigDtlRequest;
@@ -27,4 +28,8 @@ public interface ISalesBudgetSheetService {
 	ResponseAsList getcriticalListByPmHdrId(SalesBudgetSheetRequest salesBudgetSheetRequest);
 
 	ResponseAsMessage deleteBudgetSheetCR(DeleteBudgetSheetRequest deleteBudgetSheetRequest);
+
+	ResponseAsMessage getRemoveBudgetSheetState(RemoveBudgetSheetRequest removeBudgetSheetRequest);
+
+	ResponseAsMessage removeBudgetSheet(RemoveBudgetSheetRequest removeBudgetSheetRequest);
 }

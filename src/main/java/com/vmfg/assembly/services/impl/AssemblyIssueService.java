@@ -1,7 +1,9 @@
 package com.vmfg.assembly.services.impl;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +26,9 @@ import com.vmfg.scm.dao.impl.PoDAO;
 @Service
 public class AssemblyIssueService implements IAssemblyIssueService {
 	private static final Logger logger = LoggerFactory.getLogger(AssemblyIssueService.class);
+	// One lock per material request, so two issue requests for the same MR (e.g. a double-clicked Save) run one
+	// after the other and the second one sees the first one's issued qty
+	private static final ConcurrentHashMap<String, Object> MR_ISSUE_LOCKS = new ConcurrentHashMap<>();
 	@Autowired
 	private IAssemblyIssueDAO iAssemblyIssueDAO;
 	
@@ -35,7 +40,25 @@ public class AssemblyIssueService implements IAssemblyIssueService {
 		ResponseAsMessage returnres = new ResponseAsMessage();
 		logger.info("insertMaterialIssueHdrAndDtl Service start ");
 		int responseMiHdrId = 0, responseMiDtlId = 0;
+		Object mrLock = MR_ISSUE_LOCKS.computeIfAbsent(String.valueOf(insertMrDtls.getMrHdrId()), k -> new Object());
+		synchronized (mrLock) {
 		try {
+			// Never issue more than is still outstanding on the MR line (stops a repeated / double-submitted issue
+			// from moving the same stock to Shop Floor twice). Checked for every line before anything is saved.
+			for (InsertMaterialIssueDtlRequest dtlObj : insertMrDtls.getMiDtlList()) {
+				BigDecimal issueQty = new BigDecimal(dtlObj.getIssuedQty() == null || dtlObj.getIssuedQty().trim().isEmpty() ? "0" : dtlObj.getIssuedQty().trim());
+				if (issueQty.compareTo(BigDecimal.ZERO) <= 0) {
+					continue;
+				}
+				BigDecimal remainingQty = iAssemblyIssueDAO.getMrDtlRemainingQty(dtlObj.getMrDtlId());
+				if (remainingQty == null || issueQty.compareTo(remainingQty) > 0) {
+					logger.warn("insertMaterialIssueHdrAndDtl rejected: MR " + insertMrDtls.getMrHdrId() + " line " + dtlObj.getMrDtlId()
+							+ " issue " + issueQty + " > remaining " + remainingQty);
+					returnres.setResponseCode(ResponseMessageMap.responseCodeNotOk);
+					returnres.setResponseMessage("Issued Qty is more than the pending qty of this Material Request (it may already have been issued). Please refresh and try again.");
+					return returnres;
+				}
+			}
 			responseMiHdrId = iAssemblyIssueDAO.insertMaterialIssueHdr(insertMrDtls.getPmHdrId(),
 					insertMrDtls.getMrHdrId(), insertMrDtls.getIssuedBy(),
 					insertMrDtls.getRemarks(), insertMrDtls.getTenantId());
@@ -69,6 +92,7 @@ public class AssemblyIssueService implements IAssemblyIssueService {
 			logger.info("insertMaterialIssueHdrAndDtl Service end ");
 		} catch (Exception ex) {
 			logger.error("insertMaterialIssueHdrAndDtl error " + ex);
+		}
 		}
 		return returnres;
 	}

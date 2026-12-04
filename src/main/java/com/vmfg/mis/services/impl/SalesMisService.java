@@ -208,4 +208,36 @@ public class SalesMisService  implements ISalesMisService {
 	    return list;
 	}
 	
+
+	@Override
+	public ResponseAsList getFinancialYearList(MisFromDateToDateRequest request) {
+		ResponseAsList list = new ResponseAsList();
+		try {
+			list.setResponseData(iSalesMisDAO.getFinancialYearList(request.getTenantId()));
+			list.setResponseCode(ResponseMessageMap.responseCodeOk);
+			list.setResponseMessage(ResponseMessageMap.success);
+		} catch (Exception ex) {
+			logger.error("getFinancialYearList method exception " + ex);
+			list.setResponseCode(ResponseMessageMap.responseCodeNotOk);
+			list.setResponseData(new ArrayList<>());
+		}
+		return list;
+	}
+
+	@Override
+	public ResponseAsList getSalesFyOrderReport(MisFromDateToDateRequest request) {
+		ResponseAsList list = new ResponseAsList();
+		try {
+			list.setResponseData(iSalesMisDAO.getSalesFyOrderReport(request.getTenantId(), request.getFromDate(),
+					request.getToDate()));
+			list.setResponseCode(ResponseMessageMap.responseCodeOk);
+			list.setResponseMessage(ResponseMessageMap.success);
+		} catch (Exception ex) {
+			logger.error("getSalesFyOrderReport method exception " + ex);
+			list.setResponseCode(ResponseMessageMap.responseCodeNotOk);
+			list.setResponseData(new ArrayList<>());
+		}
+		return list;
+	}
+
 }

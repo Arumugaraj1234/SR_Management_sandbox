@@ -314,4 +314,16 @@ public class AssemblyIssueDAO implements IAssemblyIssueDAO {
 		return inventoryLocationCode;
 	}
 
+	// Qty still to be issued on a material request line (REQUESTED_QTY - ISSUED_QTY); null when the line is not found
+	@Override
+	public BigDecimal getMrDtlRemainingQty(String mrDtlId) {
+		try {
+			String qry = "SELECT IFNULL(REQUESTED_QTY, 0) - IFNULL(ISSUED_QTY, 0) FROM material_request_dtl WHERE MR_DTL_ID = ?";
+			return this.jdbcTemplate.queryForObject(qry, BigDecimal.class, mrDtlId);
+		} catch (Exception ex) {
+			logger.error("getMrDtlRemainingQty Method Exception --->" + ex);
+			return null;
+		}
+	}
+
 }

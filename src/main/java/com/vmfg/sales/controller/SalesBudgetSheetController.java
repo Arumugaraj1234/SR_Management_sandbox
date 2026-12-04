@@ -18,6 +18,7 @@ import com.vmfg.general.response.ResponseAsMessage;
 import com.vmfg.sales.entity.BudgetListEntity;
 import com.vmfg.sales.request.DeleteBudgetSheetRequest;
 import com.vmfg.sales.request.DeleteBudgetValue;
+import com.vmfg.sales.request.RemoveBudgetSheetRequest;
 import com.vmfg.sales.request.SalesBudgetSheetHdrAndDtlRequest;
 import com.vmfg.sales.request.SalesBudgetSheetRequest;
 import com.vmfg.sales.request.getFileConfigDtlRequest;
@@ -136,6 +137,23 @@ public class SalesBudgetSheetController {
 		}
 		logger.info("deleteBudgetSheetCR Controller  method end");
 		return new ResponseEntity<ResponseAsMessage>(list, HttpStatus.OK);
+	}
+	
+
+	@CrossOrigin(maxAge = 3600)
+	@PostMapping("getRemoveBudgetSheetState")
+	public ResponseEntity<ResponseAsMessage> getRemoveBudgetSheetState(@RequestBody RemoveBudgetSheetRequest removeBudgetSheetRequest) {
+		ResponseAsMessage msg = iSalesBudgetSheetService.getRemoveBudgetSheetState(removeBudgetSheetRequest);
+		return new ResponseEntity<ResponseAsMessage>(msg, HttpStatus.OK);
+	}
+
+	@CrossOrigin(maxAge = 3600)
+	@PostMapping("removeBudgetSheet")
+	public ResponseEntity<ResponseAsMessage> removeBudgetSheet(@RequestBody RemoveBudgetSheetRequest removeBudgetSheetRequest) {
+		logger.info("removeBudgetSheet Controller method Start");
+		ResponseAsMessage msg = iSalesBudgetSheetService.removeBudgetSheet(removeBudgetSheetRequest);
+		logger.info("removeBudgetSheet Controller method end");
+		return new ResponseEntity<ResponseAsMessage>(msg, HttpStatus.OK);
 	}
 	
 }

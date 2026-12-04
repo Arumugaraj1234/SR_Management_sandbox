@@ -174,6 +174,15 @@ public class NotificationGeneralService implements INotificationGeneralService {
 		 			
 					String tableName = iNotificationGeneralDAO.getTableNameforNotification("bgrn", obj.getPmId());
 					if(!tableName.equalsIgnoreCase("NA")) {
+					// Enquiry Validated: listed only while the enquiry is still at that stage and not Lost / No Bid
+					if ("DC002".equalsIgnoreCase(obj.getDocTypeCode())
+							&& !iNotificationGeneralDAO.isEnquiryLiveAtDocStage(obj.getRefId(), "DC002", TENANT_ID)) {
+						continue;
+					}
+					// Design Individual Task: listed only while the task is live and this login has its next stage
+					if ("DC014".equalsIgnoreCase(obj.getDocTypeCode()) && !isDesignTaskActionable(obj.getRefId(), TENANT_ID, EMP_ID)) {
+						continue;
+					}
 					if ("DC077".equalsIgnoreCase(obj.getDocTypeCode())) {
 						addPraNotificationRow(obj, TENANT_ID, EMP_ID, tableName, resList);
 						continue;
@@ -344,6 +353,11 @@ public class NotificationGeneralService implements INotificationGeneralService {
 						
 						}
 						
+						// Notification Center shows a document only while this login has its next stage to act on;
+						// once approved / moved on / closed it has served its purpose (View-only rows are no longer listed)
+						if (approveBtnEnable != 1) {
+							continue;
+						}
 						if(obj.getProjectId().isEmpty()) {
 						    getList.setApproveBtnEnable(approveBtnEnable);
 //						    getList.setPoId(null);
@@ -470,6 +484,11 @@ public class NotificationGeneralService implements INotificationGeneralService {
 					
 					}
 					
+					// Notification Center shows a document only while this login has its next stage to act on;
+					// once approved / moved on / closed it has served its purpose (View-only rows are no longer listed)
+					if (approveBtnEnable != 1) {
+						continue;
+					}
 					if(obj.getProjectId().isEmpty()) {
 					    getList.setApproveBtnEnable(approveBtnEnable);
 //					    getList.setPoId(null);
@@ -568,6 +587,11 @@ public class NotificationGeneralService implements INotificationGeneralService {
 									getList.setDocLifeCycleMstList(docLifeCycleMstList);
 								}
 							}
+							// Notification Center shows a document only while this login has its next stage to act on;
+							// once approved / moved on / closed it has served its purpose (View-only rows are no longer listed)
+							if (approveBtnEnable != 1) {
+								continue;
+							}
 							if(obj.getProjectId().isEmpty()) {
 								getList.setSeq(String.valueOf(currentSeq));
 								getList.setAllocatedValue("0");
@@ -623,6 +647,11 @@ public class NotificationGeneralService implements INotificationGeneralService {
 								}
 							}
 					}else {
+						// Group A types (Indent / PJS / Budget Excess / PO / Inspection) reach here only when the
+						// document has no live stage (closed / cancelled) - nothing left to act on, so not listed
+						if (obj.getDocTypeCode().matches("(?i)DC018|DC038|DC039|DC044|DC068")) {
+							continue;
+						}
 						if(obj.getProjectId().isEmpty()) {
 							resList.add(obj);
 						}else {
@@ -652,13 +681,31 @@ public class NotificationGeneralService implements INotificationGeneralService {
 		return resp;
 	}
 	
+	// DC014 Design Individual Task: actionable when the task still exists, is not completed, and this login's
+	// designation is an approver of the task's next lifecycle stage (same rule as the other documents)
+	private boolean isDesignTaskActionable(String teDtlId, String tenantId, String empId) {
+		int currentSeq = iNotificationGeneralDAO.getDesignTaskLiveSeq(teDtlId, tenantId);
+		if (currentSeq < 0) {
+			return true;
+		}
+		if (currentSeq == 0) {
+			return false;
+		}
+		List<DocumentStatusMstEntity> nextRow = DesignTaskDAO.getNextSeqandStatus(currentSeq, "DC014", tenantId);
+		if (nextRow == null || nextRow.isEmpty()) {
+			return false;
+		}
+		String designCode = uploadManagementDAO.getDesigCodeByEmpId(empId, tenantId);
+		return indentUploadDAO.getApprovebtnEnableByCurr(designCode, tenantId, "DC014", nextRow.get(0).getCurrSequence()) > 0;
+	}
+
 	private static String praText(Object val) {
 		return val == null ? "" : val.toString();
 	}
 
 	// PRA (DC077) notification row. Next-stage authority is worked out exactly like PraService.retrievePRA;
 	// the screen then shows Approve only when that next stage has IS_EDITABLE = 0 (document lifecycle rule,
-	// same as the other documents). Closed or cancelled PRAs get no next stage, so View only.
+	// same as the other documents). Closed or cancelled PRAs get no next stage, so they are not listed.
 	private void addPraNotificationRow(ApprovalDesignationEntity obj, String tenantId, String empId, String tableName,
 			List<ApprovalDesignationEntity> resList) {
 		try {
@@ -720,6 +767,11 @@ public class NotificationGeneralService implements INotificationGeneralService {
 				}
 			}
 
+			// Listed only while this login has the PRA's next stage to act on; completed / cancelled / already
+			// approved / waiting on another designation (e.g. PM Approved awaiting payment) are not listed
+			if (getList.getApproveBtnEnable() != 1) {
+				return;
+			}
 			List<GetIndentDtlEntity> lst = new ArrayList<GetIndentDtlEntity>();
 			lst.add(getList);
 			ApprovalDesignationEntity resentity = new ApprovalDesignationEntity();

@@ -1,6 +1,7 @@
 package com.vmfg.mis.dao.interfaces;
 
 import java.util.List;
+import java.util.Map;
 
 import com.vmfg.mis.entity.EmployeeEntity;
 import com.vmfg.mis.entity.GetCustomerOrderDtlEntity;
@@ -37,5 +38,10 @@ public interface ISalesMisDAO {
 	
 
 	List<EmployeeEntity> getSalesDeptEmployees(String tenantId, String depCode,String empId,String isHod);
+
+
+	List<Map<String, Object>> getFinancialYearList(String tenantId);
+
+	List<Map<String, Object>> getSalesFyOrderReport(String tenantId, String fromDate, String toDate);
 
 }

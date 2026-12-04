@@ -5,6 +5,8 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -700,6 +702,63 @@ public class PraDAO implements IPraDAO {
 			logger.error("getDtlId exception "+e);		
 		}
 		return dtlId;
+	}
+
+	@Override
+	public Map<String, List<PraDtlListEntity>> getPraSubListByPraIds(List<String> praIds, String tenantId) {
+		// Same query as getpraSubList, for many PRAs at once; grouped by PRA_ID, line order kept
+		Map<String, List<PraDtlListEntity>> result = new HashMap<>();
+		if (praIds == null || praIds.isEmpty()) {
+			return result;
+		}
+		String placeholders = String.join(",", Collections.nCopies(praIds.size(), "?"));
+		String query = "SELECT dtl.*, pm.PRODUCT_DESCRIPTION FROM pra_dtl dtl "
+				+ "LEFT JOIN pra_hdr hdr ON dtl.PRA_ID = hdr.PRA_ID "
+				+ "INNER JOIN grn_dtl gdtl ON gdtl.GRN_DTL_ID = dtl.GRN_DTL_ID "
+				+ "INNER JOIN product_mst pm ON pm.PRODUCT_ID = gdtl.PRODUCT_ID "
+				+ "WHERE hdr.PRA_ID IN (" + placeholders + ") AND hdr.TENANT_ID = ? "
+				+ "ORDER BY dtl.PRA_ID, dtl.PRA_DTL_ID";
+		List<Object> params = new ArrayList<>(praIds);
+		params.add(tenantId);
+		try {
+			List<PraDtlListEntity> rows = this.jdbcTemplate.query(query, new PraDtlListRowMapper(), params.toArray());
+			for (PraDtlListEntity row : rows) {
+				result.computeIfAbsent(row.getPraHdrId(), k -> new ArrayList<>()).add(row);
+			}
+		} catch (Exception e) {
+			logger.error("getPraSubListByPraIds Error" + e);
+		}
+		return result;
+	}
+
+	@Override
+	public Map<String, String> getVerCheckByPraIds(List<String> praIds, String tenantId) {
+		// Same rule as getVerCheckByPraId ('1' when the latest pra_status SEQUENCE_NO is below the
+		// previous one, compared in SQL exactly as before), for many PRAs at once. No window functions.
+		Map<String, String> result = new HashMap<>();
+		if (praIds == null || praIds.isEmpty()) {
+			return result;
+		}
+		String placeholders = String.join(",", Collections.nCopies(praIds.size(), "?"));
+		String query = "SELECT x.PRA_ID, CASE WHEN x.CURR_SEQ < x.PREV_SEQ THEN '1' ELSE '0' END AS IS_VALID FROM ("
+				+ " SELECT h.PRA_ID,"
+				+ " (SELECT s.SEQUENCE_NO FROM pra_status s WHERE s.PRA_ID = h.PRA_ID AND s.TENANT_ID = ?"
+				+ "   ORDER BY s.PRA_S_ID DESC LIMIT 1) AS CURR_SEQ,"
+				+ " (SELECT s.SEQUENCE_NO FROM pra_status s WHERE s.PRA_ID = h.PRA_ID AND s.TENANT_ID = ?"
+				+ "   ORDER BY s.PRA_S_ID DESC LIMIT 1 OFFSET 1) AS PREV_SEQ"
+				+ " FROM pra_hdr h WHERE h.PRA_ID IN (" + placeholders + ")) x";
+		List<Object> params = new ArrayList<>();
+		params.add(tenantId);
+		params.add(tenantId);
+		params.addAll(praIds);
+		try {
+			this.jdbcTemplate.query(query, rs -> {
+				result.put(rs.getString("PRA_ID"), rs.getString("IS_VALID"));
+			}, params.toArray());
+		} catch (Exception e) {
+			logger.error("getVerCheckByPraIds Error" + e);
+		}
+		return result;
 	}
 
 	@Override

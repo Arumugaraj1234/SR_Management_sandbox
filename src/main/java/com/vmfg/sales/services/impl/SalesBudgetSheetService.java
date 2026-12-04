@@ -12,10 +12,12 @@ import com.vmfg.general.response.ResponseAsList;
 import com.vmfg.general.response.ResponseAsMessage;
 import com.vmfg.general.response.ResponseMessageMap;
 import com.vmfg.sales.dao.interfaces.ISalesBudgetSheetDAO;
+import com.vmfg.sales.dao.impl.SalesBudgetSheetDAO;
 import com.vmfg.sales.entity.BudgetListEntity;
 import com.vmfg.sales.exception.BudgetSheetRowException;
 import com.vmfg.sales.request.DeleteBudgetSheetRequest;
 import com.vmfg.sales.request.DeleteBudgetValue;
+import com.vmfg.sales.request.RemoveBudgetSheetRequest;
 import com.vmfg.sales.request.SalesBudgetSheetDtlRequest;
 import com.vmfg.sales.request.SalesBudgetSheetExntDtlEntity;
 import com.vmfg.sales.request.SalesBudgetSheetHdrAndDtlRequest;
@@ -199,4 +201,53 @@ public class SalesBudgetSheetService implements ISalesBudgetSheetService {
 		return returnMsg;
 	}
 
+
+	@Override
+	public ResponseAsMessage getRemoveBudgetSheetState(RemoveBudgetSheetRequest request) {
+		ResponseAsMessage msg = new ResponseAsMessage();
+		try {
+			String state = iSalesBudgetSheetDAO.getRemoveBudgetSheetState(request.getMasterId(),
+					request.getTenantId());
+			msg.setResponseCode(ResponseMessageMap.responseCodeOk);
+			msg.setResponseDataMessage(state);
+			msg.setResponseMessage(removeBudgetSheetReason(state));
+		} catch (Exception ex) {
+			logger.error("getRemoveBudgetSheetState service error " + ex);
+			msg.setResponseCode(ResponseMessageMap.responseCodeNotOk);
+			msg.setResponseDataMessage(SalesBudgetSheetDAO.REMOVE_BS_HIDDEN);
+		}
+		return msg;
+	}
+
+	@Override
+	public ResponseAsMessage removeBudgetSheet(RemoveBudgetSheetRequest request) {
+		ResponseAsMessage msg = new ResponseAsMessage();
+		try {
+			if (request.getMasterId() == null || request.getMasterId().trim().isEmpty() || request.getTenantId() == null
+					|| request.getTenantId().trim().isEmpty()) {
+				msg.setResponseCode(ResponseMessageMap.responseCodeNotOk);
+				msg.setResponseMessage("Enquiry details missing - please reopen the enquiry and try again");
+				return msg;
+			}
+			iSalesBudgetSheetDAO.removeBudgetSheet(request.getMasterId(), request.getTenantId(), request.getEmpId(),
+					request.getRemarks());
+			msg.setResponseCode(ResponseMessageMap.responseCodeOk);
+			msg.setResponseMessage("Budget Sheet removed. Upload the correct Budget Sheet and submit again");
+		} catch (IllegalStateException ex) {
+			msg.setResponseCode(ResponseMessageMap.responseCodeNotOk);
+			msg.setResponseMessage(removeBudgetSheetReason(ex.getMessage()));
+		} catch (Exception ex) {
+			logger.error("removeBudgetSheet service error " + ex);
+			msg.setResponseCode(ResponseMessageMap.responseCodeNotOk);
+			msg.setResponseMessage("Budget Sheet could not be removed, nothing was changed");
+		}
+		return msg;
+	}
+
+	private String removeBudgetSheetReason(String state) {
+		if (SalesBudgetSheetDAO.REMOVE_BS_HIDDEN.equals(state)) {
+			return "Budget Sheet can be removed only before it is verified (BS Verified)";
+		}
+		return "";
+	}
 }
