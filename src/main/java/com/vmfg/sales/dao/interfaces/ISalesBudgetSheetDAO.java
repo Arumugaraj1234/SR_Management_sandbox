@@ -31,4 +31,9 @@ public interface ISalesBudgetSheetDAO {
 
 	int deleteBudgetSheetCR(DeleteBudgetSheetRequest deleteBudgetSheetRequest);
 
+
+	String getRemoveBudgetSheetState(String masterId, String tenantId);
+
+	void removeBudgetSheet(String masterId, String tenantId, String empId, String remarks);
+
 }

@@ -20,4 +20,9 @@ public interface ISalesMisService {
 	
     ResponseAsList getSalesDeptEmployees(MisFromDateToDateRequest misFromDateToDateRequest);
 	
+
+	ResponseAsList getFinancialYearList(MisFromDateToDateRequest misFromDateToDateRequest);
+
+	ResponseAsList getSalesFyOrderReport(MisFromDateToDateRequest misFromDateToDateRequest);
+
 }

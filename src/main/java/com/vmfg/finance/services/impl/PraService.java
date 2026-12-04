@@ -3,6 +3,7 @@ package com.vmfg.finance.services.impl;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -381,6 +382,59 @@ public class PraService implements IPraService {
 		}
 	}
 
+	// Per-status lifecycle lookups used by the PRA list (retrievePRA). Same queries and the same
+	// order as the old per-row code; only the result is reused for every PRA with that status.
+	private static class PraStageInfo {
+		List<DocumentStatusMstEntity> currSeqDocLifeCycleMstList;
+		List<DocumentStatusMstEntity> docLifeCycleMstList;
+		int approveBtnEnable;
+		int approveNextBtnEnable;
+	}
+
+	private PraStageInfo loadPraStageInfo(String status, String rowTenantId, String desiCode,
+			RetrievePraRequest retrievePraReq) {
+		PraStageInfo info = new PraStageInfo();
+		info.currSeqDocLifeCycleMstList = stageManagementDAO.getDocDtlcurrentSeq(retrievePraReq.getDocTypeCode(), status, rowTenantId);
+		info.docLifeCycleMstList = iDesignTaskDAO.getNextSeqandStatus(
+				Integer.parseInt(status),
+				retrievePraReq.getDocTypeCode(), retrievePraReq.getTenantId());
+		List<DocumentStatusMstEntity> currSeqDocLifeCycleMstList = info.currSeqDocLifeCycleMstList;
+		List<DocumentStatusMstEntity> docLifeCycleMstList = info.docLifeCycleMstList;
+		if (docLifeCycleMstList.size() > 0) {
+			info.approveBtnEnable = indentUploadDAO.getApprovebtnEnableByCurr(desiCode, rowTenantId,
+					retrievePraReq.getDocTypeCode(),
+					currSeqDocLifeCycleMstList.get(0).getCurrSequence());
+			info.approveNextBtnEnable = indentUploadDAO.getApprovebtnEnableByCurr(desiCode, rowTenantId,
+					retrievePraReq.getDocTypeCode(),
+					docLifeCycleMstList.get(0).getCurrSequence());
+			String nextStatusCode = indentUploadDAO.getStatusCodebySeqAndDocType(
+					docLifeCycleMstList.get(0).getCurrSequence(), rowTenantId, retrievePraReq.getDocTypeCode());
+			docLifeCycleMstList.get(0).setNextSeqStatusCode(nextStatusCode);
+			docLifeCycleMstList.get(0).setNextSeqStatusDesc(iDesignTaskDAO.getStatusByDesc(nextStatusCode, rowTenantId));
+			// cancel seq
+			if (currSeqDocLifeCycleMstList.get(0).getCancelSeq() != null) {
+				docLifeCycleMstList.get(0).setCancelSeq(currSeqDocLifeCycleMstList.get(0).getCancelSeq());
+				String cancelStatusCode = indentUploadDAO.getStatusCodebySeqAndDocType(
+						currSeqDocLifeCycleMstList.get(0).getCancelSeq(), rowTenantId, retrievePraReq.getDocTypeCode());
+				docLifeCycleMstList.get(0).setCancelStatusCode(cancelStatusCode);
+				docLifeCycleMstList.get(0).setCancelStatusDesc(iDesignTaskDAO.getStatusByDesc(cancelStatusCode, rowTenantId));
+			} else {
+				docLifeCycleMstList.get(0).setCancelSeq(null);
+			}
+		}
+		return info;
+	}
+
+	// Same rule as isPraCancelAllowed(praId, ...) but from the already-loaded pra_hdr row values
+	private boolean isPraCancelAllowed(String status, String isCompleted, String isLatest, boolean cancelDesignation) {
+		if (!cancelDesignation) {
+			return false;
+		}
+		return ("1".equals(status) || "2".equals(status))
+				&& !"1".equals(isCompleted)
+				&& !"0".equals(isLatest);
+	}
+
 	private boolean isPraCancelAllowed(String praId, boolean cancelDesignation) {
 		if (!cancelDesignation) {
 			return false;
@@ -528,71 +582,54 @@ public class PraService implements IPraService {
 			returnList = iPraDAO.getPraHdrListByPmHdrId(pmHdrId, poId, retrievePraReq.getTenantId());
 			boolean praCancelDesignation = isPraCancelDesignation(desiCode, retrievePraReq.getTenantId());
 
-				for(int i =0;i<returnList.size();i++) {
-				List<PraDtlListEntity> praDtl = iPraDAO.getpraSubList(returnList.get(i).getPraId(), returnList.get(i).getTenantId());	
-				returnList.get(i).setDtl(praDtl);
-				returnList.get(i).setVerCheck(iPraDAO.getVerCheckByPraId(returnList.get(i).getPraId(),returnList.get(i).getTenantId()));
-				returnList.get(i).setPraCancelEnable(isPraCancelAllowed(returnList.get(i).getPraId(), praCancelDesignation) ? "1" : "0");
-				returnList.get(i).setPraDownloadEnable(isPraDownloadAllowed(returnList.get(i).getStatus(),
-						returnList.get(i).getIsCompleted(), returnList.get(i).getIsLatest()) ? "1" : "0");
-				
-				List<DocumentStatusMstEntity> currSeqDocLifeCycleMstList = stageManagementDAO.getDocDtlcurrentSeq(retrievePraReq.getDocTypeCode(),returnList.get(i).getStatus(), returnList.get(i).getTenantId());
-				List<DocumentStatusMstEntity> docLifeCycleMstList = iDesignTaskDAO.getNextSeqandStatus(
-						Integer.parseInt(returnList.get(i).getStatus()),
-						retrievePraReq.getDocTypeCode(), retrievePraReq.getTenantId());
-				if (docLifeCycleMstList.size() > 0) {
-					int approveBtnEnable = indentUploadDAO.getApprovebtnEnableByCurr(desiCode, returnList.get(i).getTenantId(),
-							retrievePraReq.getDocTypeCode(),
-							currSeqDocLifeCycleMstList.get(0).getCurrSequence());
-					int approveNextBtnEnable = indentUploadDAO.getApprovebtnEnableByCurr(desiCode, returnList.get(i).getTenantId(),
-							retrievePraReq.getDocTypeCode(),
-							docLifeCycleMstList.get(0).getCurrSequence());
-					
-					docLifeCycleMstList.get(0)
-							.setNextSeqStatusCode(indentUploadDAO.getStatusCodebySeqAndDocType(
-									docLifeCycleMstList.get(0).getCurrSequence(), returnList.get(i).getTenantId(),
-									retrievePraReq.getDocTypeCode()));
-				
-					docLifeCycleMstList.get(0)
-							.setNextSeqStatusDesc(iDesignTaskDAO.getStatusByDesc(indentUploadDAO
-									.getStatusCodebySeqAndDocType(docLifeCycleMstList.get(0).getCurrSequence(),
-											returnList.get(i).getTenantId(), retrievePraReq.getDocTypeCode()),
-									returnList.get(i).getTenantId()));
-					// Next Status column: next lifecycle stage for every row, blank once the PRA is
-					// cancelled, completed or already at the last stage
-					if (!"0".equals(returnList.get(i).getIsLatest())
-							&& !"1".equals(returnList.get(i).getIsCompleted())
-							&& !"1".equals(currSeqDocLifeCycleMstList.get(0).getLastSeq())) {
-						returnList.get(i).setNextStatusDesc(docLifeCycleMstList.get(0).getNextSeqStatusDesc());
-					}
-					// cancel seq
-					if (currSeqDocLifeCycleMstList.get(0).getCancelSeq() != null) {
-						docLifeCycleMstList.get(0).setCancelSeq(currSeqDocLifeCycleMstList.get(0).getCancelSeq());
-						docLifeCycleMstList.get(0)
-						.setCancelStatusCode(indentUploadDAO.getStatusCodebySeqAndDocType(
-								currSeqDocLifeCycleMstList.get(0).getCancelSeq(),returnList.get(i).getTenantId(), retrievePraReq.getDocTypeCode()));
+				// Detail lines + version check for all PRAs in one query each (was 2 queries per PRA)
+				List<String> praIds = new ArrayList<>();
+				for (GetPraDtlEntity row : returnList) {
+					praIds.add(row.getPraId());
+				}
+				Map<String, List<PraDtlListEntity>> praDtlMap = iPraDAO.getPraSubListByPraIds(praIds, retrievePraReq.getTenantId());
+				Map<String, String> verCheckMap = iPraDAO.getVerCheckByPraIds(praIds, retrievePraReq.getTenantId());
+				// Lifecycle / approve-button lookups depend only on the PRA's status (same employee, doc type,
+				// tenant for the whole list), so they are worked out once per status instead of once per PRA
+				Map<String, PraStageInfo> stageByStatus = new HashMap<>();
 
-						docLifeCycleMstList.get(0).setCancelStatusDesc(iDesignTaskDAO.getStatusByDesc(
-								indentUploadDAO.getStatusCodebySeqAndDocType(
-										currSeqDocLifeCycleMstList.get(0).getCancelSeq(), returnList.get(i).getTenantId(),retrievePraReq.getDocTypeCode()),
-								returnList.get(i).getTenantId()));
-					}else {
-						docLifeCycleMstList.get(0).setCancelSeq(null);
+				for(int i =0;i<returnList.size();i++) {
+					GetPraDtlEntity row = returnList.get(i);
+					List<PraDtlListEntity> praDtl = praDtlMap.getOrDefault(row.getPraId(), new ArrayList<>());
+					row.setDtl(praDtl);
+					row.setVerCheck(verCheckMap.getOrDefault(row.getPraId(), "0"));
+					row.setPraCancelEnable(isPraCancelAllowed(row.getStatus(), row.getIsCompleted(),
+							row.getIsLatest(), praCancelDesignation) ? "1" : "0");
+					row.setPraDownloadEnable(isPraDownloadAllowed(row.getStatus(),
+							row.getIsCompleted(), row.getIsLatest()) ? "1" : "0");
+
+					String stageKey = row.getStatus() + "|" + row.getTenantId();
+					PraStageInfo stage = stageByStatus.get(stageKey);
+					if (stage == null) {
+						stage = loadPraStageInfo(row.getStatus(), row.getTenantId(), desiCode, retrievePraReq);
+						stageByStatus.put(stageKey, stage);
 					}
-//					docLifeCycleMstList.get(0).setIsEditable(currSeqDocLifeCycleMstList.get(0).getIsEditable());
-					if (approveBtnEnable > 0) {
-						returnList.get(i).setIsApproval("True");
-					//	taskEntryDtlEntity.get(j).setDocStatusMst(docLifeCycleMstList);
-					} else {
-						returnList.get(i).setIsApproval("False");
-			//			taskEntryDtlEntity.get(j).setDocStatusMst(docLifeCycleMstList);
-					}
-					// Closed PRA (completed) has no next stage to approve, so no next-stage button
-					if(approveNextBtnEnable>0 && !"1".equals(returnList.get(i).getIsCompleted())) {
-						returnList.get(i).setDocStatusMst(docLifeCycleMstList);
+					List<DocumentStatusMstEntity> currSeqDocLifeCycleMstList = stage.currSeqDocLifeCycleMstList;
+					List<DocumentStatusMstEntity> docLifeCycleMstList = stage.docLifeCycleMstList;
+					if (docLifeCycleMstList.size() > 0) {
+						// Next Status column: next lifecycle stage for every row, blank once the PRA is
+						// cancelled, completed or already at the last stage
+						if (!"0".equals(row.getIsLatest())
+								&& !"1".equals(row.getIsCompleted())
+								&& !"1".equals(currSeqDocLifeCycleMstList.get(0).getLastSeq())) {
+							row.setNextStatusDesc(docLifeCycleMstList.get(0).getNextSeqStatusDesc());
+						}
+						if (stage.approveBtnEnable > 0) {
+							row.setIsApproval("True");
+						} else {
+							row.setIsApproval("False");
+						}
+						// Closed PRA (completed) has no next stage to approve, so no next-stage button
+						if(stage.approveNextBtnEnable>0 && !"1".equals(row.getIsCompleted())) {
+							row.setDocStatusMst(docLifeCycleMstList);
+						}
 					}
 				}
-			}
 				
 			if (returnList.size() > 0) {
 				returnL.setResponseCode(ResponseMessageMap.responseCodeOk);

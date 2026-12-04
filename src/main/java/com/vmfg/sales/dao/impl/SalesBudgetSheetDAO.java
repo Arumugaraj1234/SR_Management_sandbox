@@ -763,4 +763,110 @@ public class SalesBudgetSheetDAO implements ISalesBudgetSheetDAO {
 		return update;
 
 	}
+
+	// ---------------- Remove Budget Sheet (Budget Sheet stage, before BS Verified) ----------------
+	// ALLOWED : enquiry at the Budget Sheet stage, sheet uploaded/submitted (has lines) and still Open
+	// HIDDEN  : anything else (nothing uploaded yet, BS Verified / Approved, or enquiry moved on)
+	public static final String REMOVE_BS_ALLOWED = "ALLOWED";
+	public static final String REMOVE_BS_HIDDEN = "HIDDEN";
+	private static final String BS_OPEN = "DS008";
+
+	private Map<String, Object> getProcessStage(String component, String tenantId) {
+		return this.jdbcTemplate.queryForMap(
+				"SELECT STG_CODE, SEQ FROM process_config WHERE PM_ID='1' AND COMPONENT=? AND TENANT_ID=? LIMIT 1",
+				component, tenantId);
+	}
+
+	private String checkRemoveBudgetSheetState(String masterId, String tenantId, boolean lockRow) {
+		Map<String, Object> bsStage = getProcessStage("BudgetSheet", tenantId);
+		List<Map<String, Object>> enq = this.jdbcTemplate.queryForList(
+				"SELECT e.TRANSACTION_STAGE,"
+						+ " (SELECT b.TRANSACTION_STATUS FROM sales_bs_dtl b WHERE b.MASTER_ID=e.SE_ID AND b.TENANT_ID=e.TENANT_ID ORDER BY b.SBS_ID DESC LIMIT 1) BS_STATUS"
+						+ " FROM sales_enq_hdr e WHERE e.SE_ID=? AND e.TENANT_ID=?" + (lockRow ? " FOR UPDATE" : ""),
+				masterId, tenantId);
+		if (enq.isEmpty()) {
+			return REMOVE_BS_HIDDEN;
+		}
+		Map<String, Object> row = enq.get(0);
+		if (!String.valueOf(bsStage.get("STG_CODE")).equals(String.valueOf(row.get("TRANSACTION_STAGE")))
+				|| !BS_OPEN.equals(row.get("BS_STATUS"))) {
+			return REMOVE_BS_HIDDEN;
+		}
+		Integer lines = this.jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM sales_budget_sheet_dtl d JOIN sales_budget_sheet_hdr h ON h.SB_HDR_ID=d.SB_HDR_ID"
+						+ " WHERE h.MASTER_ID=? AND h.TENANT_ID=?",
+				Integer.class, masterId, tenantId);
+		return (lines == null || lines == 0) ? REMOVE_BS_HIDDEN : REMOVE_BS_ALLOWED;
+	}
+
+	@Override
+	public String getRemoveBudgetSheetState(String masterId, String tenantId) {
+		return checkRemoveBudgetSheetState(masterId, tenantId, false);
+	}
+
+	// Runs in the class-level transaction; any failure throws, so nothing is half-removed
+	@Override
+	public void removeBudgetSheet(String masterId, String tenantId, String empId, String remarks) {
+		String state = checkRemoveBudgetSheetState(masterId, tenantId, true);
+		if (!REMOVE_BS_ALLOWED.equals(state)) {
+			throw new IllegalStateException(state);
+		}
+		String now = CommonMethod.getCurrentDateTime();
+
+		// 1. sheet contents (budget elements, lines, payment terms); header row is kept for the next upload
+		this.jdbcTemplate.update("DELETE x FROM sales_budget_sheet_extn x"
+				+ " JOIN sales_budget_sheet_dtl d ON d.SB_DTL_ID=x.SB_DTL_ID"
+				+ " JOIN sales_budget_sheet_hdr h ON h.SB_HDR_ID=d.SB_HDR_ID WHERE h.MASTER_ID=? AND h.TENANT_ID=?",
+				masterId, tenantId);
+		this.jdbcTemplate.update("DELETE d FROM sales_budget_sheet_dtl d"
+				+ " JOIN sales_budget_sheet_hdr h ON h.SB_HDR_ID=d.SB_HDR_ID WHERE h.MASTER_ID=? AND h.TENANT_ID=?",
+				masterId, tenantId);
+		this.jdbcTemplate.update("DELETE t FROM budget_sheet_payment_terms t"
+				+ " JOIN sales_budget_sheet_hdr h ON h.SB_HDR_ID=t.BS_HDR_ID WHERE h.MASTER_ID=? AND h.TENANT_ID=?",
+				masterId, tenantId);
+		this.jdbcTemplate.update("UPDATE sales_budget_sheet_hdr SET TOTAL_BUDGET_COST=0, BUDGET_COST=0,"
+				+ " SALE_PERCENT='0', FINAL_SALE_VALUE='0', PAYMENT_TERMS=NULL WHERE MASTER_ID=? AND TENANT_ID=?",
+				masterId, tenantId);
+
+		// 2. Budget Sheet stays Open at the first step
+		Integer sbsId = this.jdbcTemplate.queryForObject(
+				"SELECT MAX(SBS_ID) FROM sales_bs_dtl WHERE MASTER_ID=? AND TENANT_ID=?", Integer.class, masterId,
+				tenantId);
+		this.jdbcTemplate.update("UPDATE sales_bs_dtl SET TRANSACTION_STATUS=?, TRANSACTION_STATUS_SEQ=1,"
+				+ " NEXT_APPROVING_DESIG=NULL WHERE MASTER_ID=? AND TENANT_ID=?", BS_OPEN, masterId, tenantId);
+		this.jdbcTemplate.update("UPDATE sales_enq_hdr SET LAST_UPDATED_BY=?, LAST_UPDATED_DATETIME=?"
+				+ " WHERE SE_ID=? AND TENANT_ID=?", empId, now, masterId, tenantId);
+
+		// 3. pending Budget Sheet verification task (recreated by the next upload).
+		// REFERENCE_ID is the enquiry SE_ID; REFERENCE_CODE is not reliable for DC007, so it is not used.
+		List<Integer> dnAppIds = this.jdbcTemplate.queryForList("SELECT DN_APP_ID FROM document_approve_hdr"
+				+ " WHERE DOC_TYPE_CODE='DC007' AND REFERENCE_ID=? AND TENANT_ID=?", Integer.class, masterId, tenantId);
+		for (Integer dnAppId : dnAppIds) {
+			this.jdbcTemplate.update("DELETE FROM document_approve_dtl WHERE DN_APP_ID=?", dnAppId);
+			this.jdbcTemplate.update("DELETE FROM document_approve_hdr WHERE DN_APP_ID=?", dnAppId);
+		}
+
+		// 4. attached Budget Sheet document(s) of this enquiry
+		List<Integer> dmIds = this.jdbcTemplate.queryForList("SELECT DM_ID FROM document_management"
+				+ " WHERE DOC_TYPE_CODE='DC007' AND ENQUIRY_ID=? AND TENANT_ID=?", Integer.class, masterId, tenantId);
+		for (Integer dmId : dmIds) {
+			this.jdbcTemplate.update("DELETE FROM document_app_status_dtl WHERE DM_ID=?", dmId);
+			this.jdbcTemplate.update("DELETE FROM document_management_access WHERE DM_ID=?", dmId);
+			this.jdbcTemplate.update("DELETE FROM document_management WHERE DM_ID=?", dmId);
+		}
+
+		// 5. history row on the Budget Sheet tab
+		String note = "Budget Sheet removed" + (remarks != null && !remarks.trim().isEmpty() ? " - " + remarks.trim() : "");
+		if (note.length() > 256) {
+			note = note.substring(0, 256);
+		}
+		if (sbsId != null) {
+			this.jdbcTemplate.update("INSERT INTO sales_status_dtl (REFERENCE_ID, REFERENCE_DOC, SEQUENCE_NO,"
+					+ " SEQUENCE_STATUS, REMARKS, UPDATED_BY, UPDATED_ON, TENANT_ID) VALUES (?, 'DC007', '1', ?, ?, ?, ?, ?)",
+					sbsId, BS_OPEN, note, empId, now, tenantId);
+		}
+		logger.info("removeBudgetSheet done for enquiry " + masterId + " by " + empId + " (" + dmIds.size()
+				+ " document(s) removed)");
+	}
+
 }

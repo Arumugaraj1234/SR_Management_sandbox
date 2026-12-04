@@ -261,5 +261,39 @@ public class NotificationGeneralDAO implements INotificationGeneralDAO {
 		}
 		return count;
 	}
-	
+
+	// Sales stage document (e.g. DC002 Enquiry Validated): the Notification Center alert is live only while the
+	// enquiry is still at that document's own stage (document_type_mst.STG_CODE), not completed, and not closed
+	// as Order Lost (DS004) / No Bid (DS013). Order On Hold stays live (it may be picked up again).
+	@Override
+	public boolean isEnquiryLiveAtDocStage(String seId, String docTypeCode, String tenantId) {
+		try {
+			String query = "SELECT COUNT(*) FROM sales_enq_hdr e "
+					+ "INNER JOIN document_type_mst d ON d.DOCUMENT_TYPE_CODE = ? AND d.TENANT_ID = e.TENANT_ID "
+					+ "AND d.STG_CODE = e.TRANSACTION_STAGE "
+					+ "WHERE e.SE_ID = ? AND e.TENANT_ID = ? AND IFNULL(e.IS_COMPLETED, 0) = 0 "
+					+ "AND IFNULL(e.TRANSACTION_STATUS, '') NOT IN ('DS004', 'DS013')";
+			Integer count = jdbcTemplate.queryForObject(query, Integer.class, docTypeCode, seId, tenantId);
+			return count != null && count > 0;
+		} catch (Exception ex) {
+			logger.error("isEnquiryLiveAtDocStage error " + ex);
+			return true; // on error keep the alert rather than silently hide it
+		}
+	}
+
+	// DC014 Design Individual Task: current approval sequence of the task, 0 when the task no longer exists or is
+	// completed (nothing left to act on), -1 on error (caller keeps the alert rather than silently hide it)
+	@Override
+	public int getDesignTaskLiveSeq(String teDtlId, String tenantId) {
+		try {
+			String query = "SELECT IFNULL(MAX(CASE WHEN IFNULL(IS_COMPLETED, 0) = 0 THEN APPROVAL_SEQ END), 0) "
+					+ "FROM task_entry_dtl WHERE TE_DTl_ID = ? AND TENANT_ID = ?";
+			Integer seq = jdbcTemplate.queryForObject(query, Integer.class, teDtlId, tenantId);
+			return seq == null ? 0 : seq;
+		} catch (Exception ex) {
+			logger.error("getDesignTaskLiveSeq error " + ex);
+			return -1;
+		}
+	}
+
 }

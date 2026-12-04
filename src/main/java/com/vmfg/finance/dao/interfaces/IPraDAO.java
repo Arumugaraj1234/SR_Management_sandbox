@@ -68,6 +68,11 @@ public interface IPraDAO {
 
 	String getVerCheckByPraId(String praId, String tenantId);
 
+	// PRA list: detail lines / version check for many PRAs in one query each (keyed by PRA_ID)
+	Map<String, List<PraDtlListEntity>> getPraSubListByPraIds(List<String> praIds, String tenantId);
+
+	Map<String, String> getVerCheckByPraIds(List<String> praIds, String tenantId);
+
 	List<GrnDtlsEntity> getGrnLinesByPoId(String poId, String tenantId);
 
 	List<PraDtlsHistoryEntity> getPraHistoryByPoId(String poId, String tenantId);

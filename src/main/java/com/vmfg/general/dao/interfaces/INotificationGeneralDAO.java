@@ -24,4 +24,8 @@ public interface INotificationGeneralDAO {
 
 	String getIndentCurrentSeq(String refId, String tenantId);
 
+	boolean isEnquiryLiveAtDocStage(String seId, String docTypeCode, String tenantId);
+
+	int getDesignTaskLiveSeq(String teDtlId, String tenantId);
+
 }

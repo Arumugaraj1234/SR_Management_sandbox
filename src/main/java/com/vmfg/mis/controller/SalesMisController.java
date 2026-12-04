@@ -132,6 +132,18 @@ public class SalesMisController {
 	    }
 	    return new ResponseEntity<ResponseAsList>(list, HttpStatus.OK);
 	}
+
+	@CrossOrigin(maxAge = 3600)
+	@PostMapping("getFinancialYearList")
+	public ResponseEntity<ResponseAsList> getFinancialYearList(@RequestBody MisFromDateToDateRequest misFromDateToDateRequest) {
+		return new ResponseEntity<ResponseAsList>(iSalesMisService.getFinancialYearList(misFromDateToDateRequest), HttpStatus.OK);
+	}
+
+	@CrossOrigin(maxAge = 3600)
+	@PostMapping("getSalesFyOrderReport")
+	public ResponseEntity<ResponseAsList> getSalesFyOrderReport(@RequestBody MisFromDateToDateRequest misFromDateToDateRequest) {
+		return new ResponseEntity<ResponseAsList>(iSalesMisService.getSalesFyOrderReport(misFromDateToDateRequest), HttpStatus.OK);
+	}
 }
 
 

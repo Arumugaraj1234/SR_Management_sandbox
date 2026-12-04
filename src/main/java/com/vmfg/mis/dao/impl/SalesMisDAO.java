@@ -2,6 +2,7 @@ package com.vmfg.mis.dao.impl;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -1004,4 +1005,46 @@ public class SalesMisDAO implements ISalesMisDAO{
         }
         return employeeList;
     }
+
+	// Financial years for the Sales FY Order Report dropdown (latest first)
+	@Override
+	public List<Map<String, Object>> getFinancialYearList(String tenantId) {
+		String qry = "SELECT FINANCIAL_YEAR_MST_ID AS fyId, FINANCIAL_YEAR AS fyName,"
+				+ " DATE_FORMAT(START_DATE, '%Y-%m-%d') AS startDate, DATE_FORMAT(END_DATE, '%Y-%m-%d') AS endDate"
+				+ " FROM financial_year_mst WHERE TENANT_ID = ? AND IFNULL(IS_ACTIVE, 1) = 1 ORDER BY START_DATE DESC";
+		return this.jdbcTemplate.queryForList(qry, tenantId);
+	}
+
+	// Sales FY Order Report: Order Won enquiries (validation status DS003, internal ones excluded) whose
+	// Expected PO Date is inside the selected FY. Quarters are financial-year quarters (Q1 = Apr-Jun).
+	// Delivery date = latest revision in project_due_dates, else the project's due date.
+	@Override
+	public List<Map<String, Object>> getSalesFyOrderReport(String tenantId, String fromDate, String toDate) {
+		String fyQtr = "CASE WHEN MONTH(%s) BETWEEN 4 AND 6 THEN 'Q1' WHEN MONTH(%s) BETWEEN 7 AND 9 THEN 'Q2'"
+				+ " WHEN MONTH(%s) BETWEEN 10 AND 12 THEN 'Q3' WHEN MONTH(%s) BETWEEN 1 AND 3 THEN 'Q4' ELSE '' END";
+		String delivery = "(SELECT COALESCE((SELECT d.DUE_DATE FROM project_due_dates d WHERE d.PM_HDR_ID = p.PM_HDR_ID"
+				+ " ORDER BY d.PD_ID DESC LIMIT 1), p.DUE_DATE) FROM project_hdr p"
+				+ " WHERE p.ENQUIRY_ID = e.SE_ID AND p.TENANT_ID = e.TENANT_ID ORDER BY p.PM_HDR_ID LIMIT 1)";
+		String qry = "SELECT x.*, " + String.format(fyQtr, "x.poDate", "x.poDate", "x.poDate", "x.poDate") + " AS poQtr, "
+				+ String.format(fyQtr, "x.deliveryDate", "x.deliveryDate", "x.deliveryDate", "x.deliveryDate")
+				+ " AS deliveryQtr FROM ("
+				+ " SELECT e.SE_ID AS seId, e.ENQUIRY_CODE AS enquiryCode, TRIM(e.CUSTOMER_NAME) AS customerName,"
+				+ " (SELECT GROUP_CONCAT(p.PROJECT_CODE ORDER BY p.PM_HDR_ID SEPARATOR ', ') FROM project_hdr p"
+				+ "   WHERE p.ENQUIRY_ID = e.SE_ID AND p.TENANT_ID = e.TENANT_ID) AS projectCode,"
+				+ " TRIM(e.PROJECT_NAME) AS projectName,"
+				+ " CASE WHEN LOWER(e.ENQUIRY_TYPE) LIKE 'spare%' THEN 'Spares' WHEN LOWER(e.ENQUIRY_TYPE) = 'service' THEN 'Service'"
+				+ "   WHEN UPPER(e.ENQUIRY_TYPE) = 'AMC' THEN 'AMC' ELSE 'Project' END AS orderType,"
+				+ " 'Order Received' AS orderStatus,"
+				+ " DATE_FORMAT(e.EXPECTED_PO_DATE, '%Y-%m-%d') AS poDate,"
+				+ " DATE_FORMAT(" + delivery + ", '%Y-%m-%d') AS deliveryDate,"
+				+ " e.INDUSTRIAL_TYPE AS industry, IFNULL(e.TENTATIVE_PO_VALUE, 0) AS orderValue"
+				+ " FROM sales_enq_hdr e"
+				+ " WHERE e.TENANT_ID = ? AND IFNULL(e.IS_INTERNAL, 0) = 0"
+				+ "   AND e.EXPECTED_PO_DATE BETWEEN ? AND ?"
+				+ "   AND EXISTS (SELECT 1 FROM sales_validation_dtl v WHERE v.MASTER_ID = e.SE_ID"
+				+ "     AND v.TENANT_ID = e.TENANT_ID AND v.TRANSACTION_STATUS = 'DS003')"
+				+ " ) x ORDER BY x.poDate, x.enquiryCode";
+		return this.jdbcTemplate.queryForList(qry, tenantId, fromDate, toDate);
+	}
+
 }

@@ -1,5 +1,6 @@
 package com.vmfg.assembly.dao.interfaces;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import com.vmfg.assembly.entity.MaterialIssueDtlEntity;
@@ -29,4 +30,6 @@ public interface IAssemblyIssueDAO {
 	int updateMrHdrCompletedStatus(String mrHdrId, String empId);
 
 	String getInventoryLoctionCodeByMrDtlId(String mrDtlId);
+
+	BigDecimal getMrDtlRemainingQty(String mrDtlId);
 }
