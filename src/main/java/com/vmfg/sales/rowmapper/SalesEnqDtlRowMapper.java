@@ -25,6 +25,9 @@ public class SalesEnqDtlRowMapper implements RowMapper<SalesEnqDtlEntity>{
 			se.setEnquiryType(row.getString("ENQUIRY_TYPE"));
 			se.setHdrStatusDesc(row.getString("HDR_STATUS_DESC"));
 			se.setIndustrialType(row.getString("INDUSTRIAL_TYPE"));
+			if (columnExists(row, "BUSINESS_VERTICAL")) {
+				se.setBusinessVertical(row.getString("BUSINESS_VERTICAL"));
+			}
 			se.setLastUpdatedDatetime(row.getString("LAST_UPDATED_DATETIME"));
 			se.setLeadDtl(row.getString("LEAD_DTL"));
 			se.setProductDetails(row.getString("PRODUCT_DETAILS"));

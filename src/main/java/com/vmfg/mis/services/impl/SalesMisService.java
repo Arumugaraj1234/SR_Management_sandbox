@@ -240,4 +240,20 @@ public class SalesMisService  implements ISalesMisService {
 		return list;
 	}
 
+	@Override
+	public ResponseAsList getSalesOpportunityReport(MisFromDateToDateRequest request) {
+		ResponseAsList list = new ResponseAsList();
+		try {
+			list.setResponseData(iSalesMisDAO.getSalesOpportunityReport(request.getTenantId(), request.getFromDate(),
+					request.getToDate()));
+			list.setResponseCode(ResponseMessageMap.responseCodeOk);
+			list.setResponseMessage(ResponseMessageMap.success);
+		} catch (Exception ex) {
+			logger.error("getSalesOpportunityReport method exception " + ex);
+			list.setResponseCode(ResponseMessageMap.responseCodeNotOk);
+			list.setResponseData(new ArrayList<>());
+		}
+		return list;
+	}
+
 }

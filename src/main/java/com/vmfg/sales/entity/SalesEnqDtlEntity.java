@@ -22,6 +22,7 @@ public class SalesEnqDtlEntity implements Serializable {
 	private String projectName;
 	private String customerName;
 	private String industrialType;
+	private String businessVertical;
 	private String scopeOfWork;
 	private String projectDescription;
 	private String productDetails;

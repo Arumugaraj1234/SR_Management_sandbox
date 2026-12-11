@@ -1037,13 +1037,55 @@ public class SalesMisDAO implements ISalesMisDAO{
 				+ " 'Order Received' AS orderStatus,"
 				+ " DATE_FORMAT(e.EXPECTED_PO_DATE, '%Y-%m-%d') AS poDate,"
 				+ " DATE_FORMAT(" + delivery + ", '%Y-%m-%d') AS deliveryDate,"
-				+ " e.INDUSTRIAL_TYPE AS industry, IFNULL(e.TENTATIVE_PO_VALUE, 0) AS orderValue"
+				+ " e.INDUSTRIAL_TYPE AS industry, IFNULL(e.BUSINESS_VERTICAL, '') AS businessVertical,"
+				+ " IFNULL(e.TENTATIVE_PO_VALUE, 0) AS orderValue"
 				+ " FROM sales_enq_hdr e"
 				+ " WHERE e.TENANT_ID = ? AND IFNULL(e.IS_INTERNAL, 0) = 0"
 				+ "   AND e.EXPECTED_PO_DATE BETWEEN ? AND ?"
 				+ "   AND EXISTS (SELECT 1 FROM sales_validation_dtl v WHERE v.MASTER_ID = e.SE_ID"
 				+ "     AND v.TENANT_ID = e.TENANT_ID AND v.TRANSACTION_STATUS = 'DS003')"
 				+ " ) x ORDER BY x.poDate, x.enquiryCode";
+		return this.jdbcTemplate.queryForList(qry, tenantId, fromDate, toDate);
+	}
+
+	// Sales "Opportunity" report + funnel: enquiries still in the pipeline (not Won - same Won rule as the
+	// Order Booked report - and not Lost DS004 / On Hold DS005) whose Expected PO Date falls in the selected
+	// financial year. Stage = stg_master description of the enquiry's current TRANSACTION_STAGE; stageSeq
+	// orders the funnel. Month / FY quarter (Q1 = Apr-Jun) are returned for the screen's filters.
+	@Override
+	public List<Map<String, Object>> getSalesOpportunityReport(String tenantId, String fromDate, String toDate) {
+		String qry = "SELECT x.*, DATE_FORMAT(x.poExpDate, '%b-%y') AS poMonth,"
+				+ " CASE WHEN MONTH(x.poExpDate) BETWEEN 4 AND 6 THEN 'Q1' WHEN MONTH(x.poExpDate) BETWEEN 7 AND 9 THEN 'Q2'"
+				+ " WHEN MONTH(x.poExpDate) BETWEEN 10 AND 12 THEN 'Q3' WHEN MONTH(x.poExpDate) BETWEEN 1 AND 3 THEN 'Q4' ELSE '' END AS poQtr"
+				+ " FROM ("
+				+ " SELECT e.SE_ID AS seId, e.ENQUIRY_CODE AS enquiryCode, TRIM(e.CUSTOMER_NAME) AS customerName,"
+				+ " TRIM(e.PROJECT_NAME) AS projectName,"
+				+ " CASE WHEN LOWER(e.ENQUIRY_TYPE) LIKE 'spare%' THEN 'Spares' WHEN LOWER(e.ENQUIRY_TYPE) = 'service' THEN 'Service'"
+				+ "   WHEN UPPER(e.ENQUIRY_TYPE) = 'AMC' THEN 'AMC' ELSE 'Project' END AS orderType,"
+				// raw Enquiry Type for the report's list filter ('Budgetory' is an old spelling of Budgetary)
+				+ " CASE WHEN TRIM(e.ENQUIRY_TYPE) = 'Budgetory' THEN 'Budgetary' ELSE TRIM(e.ENQUIRY_TYPE) END AS enquiryType,"
+				+ " TRIM(e.INDUSTRIAL_TYPE) AS industry,"
+				// stage = enquiry status (system status name), in the client's sales-stage order, then On Hold / Lost
+				// (React OPP_STAGES must match)
+				+ " CASE e.TRANSACTION_STATUS WHEN 'DS001' THEN 'New' WHEN 'DS029' THEN 'Enquiry - Approved'"
+				+ "   WHEN 'DS030' THEN 'Validation In Progress' WHEN 'DS065' THEN 'Technical Discussion'"
+				+ "   WHEN 'DS066' THEN 'Technical Closed' WHEN 'DS067' THEN 'Commercial Discussion'"
+				+ "   WHEN 'DS172' THEN 'DFM Submission' WHEN 'DS173' THEN 'Offer Submission'"
+				+ "   WHEN 'DS174' THEN 'Revised Offer Submission' WHEN 'DS068' THEN 'Negotiation'"
+				+ "   WHEN 'DS005' THEN 'Order On Hold' WHEN 'DS004' THEN 'Order Lost' END AS stage,"
+				+ " FIELD(e.TRANSACTION_STATUS, 'DS001', 'DS029', 'DS030', 'DS065', 'DS066', 'DS067', 'DS172', 'DS173',"
+				+ "   'DS174', 'DS068', 'DS005', 'DS004') AS stageSeq,"
+				+ " DATE_FORMAT(e.EXPECTED_PO_DATE, '%Y-%m-%d') AS poExpDate,"
+				+ " IFNULL(e.TENTATIVE_PO_VALUE, 0) AS poValue"
+				+ " FROM sales_enq_hdr e"
+				+ " WHERE e.TENANT_ID = ? AND IFNULL(e.IS_INTERNAL, 0) = 0"
+				+ "   AND e.EXPECTED_PO_DATE BETWEEN ? AND ?"
+				// the client's sales stages + On Hold + Lost; Reject / Won / No Bid / BS / CR statuses are left out
+				+ "   AND e.TRANSACTION_STATUS IN ('DS001', 'DS029', 'DS030', 'DS065', 'DS066', 'DS067', 'DS172',"
+				+ "     'DS173', 'DS174', 'DS068', 'DS005', 'DS004')"
+				+ "   AND NOT EXISTS (SELECT 1 FROM sales_validation_dtl v WHERE v.MASTER_ID = e.SE_ID"
+				+ "     AND v.TENANT_ID = e.TENANT_ID AND v.TRANSACTION_STATUS = 'DS003')"
+				+ " ) x ORDER BY x.poExpDate, x.enquiryCode";
 		return this.jdbcTemplate.queryForList(qry, tenantId, fromDate, toDate);
 	}
 

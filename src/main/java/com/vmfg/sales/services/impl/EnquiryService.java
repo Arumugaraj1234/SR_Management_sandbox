@@ -93,6 +93,7 @@ public class EnquiryService implements IEnquiryService {
 										updateEnquiryDtlReq.getLocation(), updateEnquiryDtlReq.getExpectedPoDate(),updateEnquiryDtlReq.getIsInternal());
 								seId = Integer.toString(updateSeq);
 								if (updateSeq > 0) {
+									saveBusinessVertical(seId, updateEnquiryDtlReq.getBusinessVertical());
 								
 									String getDef = iEnquiryDAO.setDefaultUser(updateEnquiryDtlReq.getPmId(),tenantId);
 									String empArr[] = getDef.split(",");
@@ -138,6 +139,7 @@ public class EnquiryService implements IEnquiryService {
 						updateEnquiryDtlReq.getReason(), updateEnquiryDtlReq.getLeadDtl(),
 						updateEnquiryDtlReq.getTentativePoValue(), updateEnquiryDtlReq.getTenantId(),
 						updateEnquiryDtlReq.getSeId(), updateEnquiryDtlReq.getLocation(), updateEnquiryDtlReq.getExpectedPoDate());
+				saveBusinessVertical(updateEnquiryDtlReq.getSeId(), updateEnquiryDtlReq.getBusinessVertical());
 				iEnquiryDAO.insertCustomerDtl(updateEnquiryDtlReq.getCustomerName(), updateEnquiryDtlReq.getCity(), updateEnquiryDtlReq.getState(), updateEnquiryDtlReq.getCountry(), updateEnquiryDtlReq.getPincode(), updateEnquiryDtlReq.getAddress(), updateEnquiryDtlReq.getTenantId(),updateEnquiryDtlReq.getContactNo(),updateEnquiryDtlReq.getPan(),updateEnquiryDtlReq.getGst());
 		
 				String enqCode =iEnquiryDAO.getsaleEnquiryCode(seId);
@@ -191,6 +193,13 @@ public class EnquiryService implements IEnquiryService {
 		}
 
 		return updatestatus;
+	}
+
+	// Business Vertical is saved only when the screen sends one, so callers without the field keep the stored value
+	private void saveBusinessVertical(String seId, String businessVertical) {
+		if (seId != null && !seId.isEmpty() && businessVertical != null && !businessVertical.trim().isEmpty()) {
+			iEnquiryDAO.updateEnqBusinessVertical(seId, businessVertical.trim());
+		}
 	}
 
 	public int updateStgstatusDtl(String masterId, String pmId, String tenantId) {

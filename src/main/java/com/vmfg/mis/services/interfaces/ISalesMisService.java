@@ -25,4 +25,6 @@ public interface ISalesMisService {
 
 	ResponseAsList getSalesFyOrderReport(MisFromDateToDateRequest misFromDateToDateRequest);
 
+	ResponseAsList getSalesOpportunityReport(MisFromDateToDateRequest misFromDateToDateRequest);
+
 }

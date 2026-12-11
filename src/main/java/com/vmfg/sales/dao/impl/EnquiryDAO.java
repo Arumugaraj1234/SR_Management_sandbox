@@ -285,6 +285,18 @@ public class EnquiryDAO implements IEnquiryDAO {
 	}
 
 	@Override
+	public int updateEnqBusinessVertical(String seId, String businessVertical) {
+		int res = 0;
+		try {
+			res = this.jdbcTemplate.update("UPDATE `sales_enq_hdr` SET `BUSINESS_VERTICAL` = ? WHERE `SE_ID` = ?",
+					businessVertical, seId);
+		} catch (Exception ex) {
+			logger.error("updateEnqBusinessVertical Error" + ex);
+		}
+		return res;
+	}
+
+	@Override
 	public int updateEnqHdr(String projectName, String customerName, String industrialType, String scopeofWork,
 			String projectDescription, String productDtl, String enquiryType, String enqCustomerSts, String enqDate,
 			String reason, String leadDtl, String tentativePoValue, String tenantId, String mstId, String location , String poDate) {

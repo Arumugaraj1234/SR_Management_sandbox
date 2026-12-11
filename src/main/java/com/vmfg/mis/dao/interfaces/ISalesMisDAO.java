@@ -44,4 +44,6 @@ public interface ISalesMisDAO {
 
 	List<Map<String, Object>> getSalesFyOrderReport(String tenantId, String fromDate, String toDate);
 
+	List<Map<String, Object>> getSalesOpportunityReport(String tenantId, String fromDate, String toDate);
+
 }
