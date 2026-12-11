@@ -15,6 +15,7 @@ public class UpdateEnquiryDtlRequest {
 	private String enquiryNo;
 	private String projectName;
 	private String industrialType;
+	private String businessVertical;
 	private String scopeOfWork;
 	private String projectDescription;
 	private String productDetails;

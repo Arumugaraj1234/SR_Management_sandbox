@@ -21,6 +21,9 @@ public interface IEnquiryDAO {
 	int insertcontactDtl(String contactName, String ContactNo, String ContactEmail, String slaveId, String masterId,
 			String primary, String department);
 
+	// Business Vertical (General / FMCG + Welding / 3C) - saved separately so the insert/update signatures stay as they are
+	int updateEnqBusinessVertical(String seId, String businessVertical);
+
 	int updateEnqHdr(String projectName, String customerName, String industrialType, String scopeofWork,
 			String projectDescription, String productDtl, String enquiryType, String enqCustomerSts, String enqDate,
 			String reason, String leadDtl, String tentativePoValue, String tenantId, String mstId, String location , String poDate);

@@ -144,6 +144,12 @@ public class SalesMisController {
 	public ResponseEntity<ResponseAsList> getSalesFyOrderReport(@RequestBody MisFromDateToDateRequest misFromDateToDateRequest) {
 		return new ResponseEntity<ResponseAsList>(iSalesMisService.getSalesFyOrderReport(misFromDateToDateRequest), HttpStatus.OK);
 	}
+
+	@CrossOrigin(maxAge = 3600)
+	@PostMapping("getSalesOpportunityReport")
+	public ResponseEntity<ResponseAsList> getSalesOpportunityReport(@RequestBody MisFromDateToDateRequest misFromDateToDateRequest) {
+		return new ResponseEntity<ResponseAsList>(iSalesMisService.getSalesOpportunityReport(misFromDateToDateRequest), HttpStatus.OK);
+	}
 }
 
 
